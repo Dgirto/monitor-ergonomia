@@ -1,0 +1,7 @@
+Coloca aquí los 3 archivos de tm-my-pose-model.zip (Teachable Machine > Proyecto de posturas > Exportar > Tensorflow.js > Descargar):
+
+  - model.json
+  - metadata.json   (clases: Postura Correcta, Mala Postura, Ausente)
+  - weights.bin
+
+Importante: los nombres de clase deben contener "correcta" y "mala" (el código los busca en minúsculas).

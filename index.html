@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Monitor Inteligente de Ergonomía - SENATI</title>
+    <style>
+      body {
+        font-family: "Segoe UI", Arial, sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 24px;
+        margin: 0;
+      }
+      h1 {
+        margin-bottom: 6px;
+        color: #38bdf8;
+      }
+      p.sub {
+        color: #94a3b8;
+        margin-top: 0;
+        margin-bottom: 20px;
+      }
+      .card {
+        background: #1e293b;
+        border-radius: 14px;
+        padding: 24px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+        text-align: center;
+        width: 380px;
+      }
+      button {
+        padding: 12px 24px;
+        font-size: 15px;
+        font-weight: bold;
+        background: #0284c7;
+        color: white;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        margin-bottom: 16px;
+      }
+      button:hover {
+        background: #0369a1;
+      }
+      #canvas {
+        border-radius: 10px;
+        border: 3px solid #334155;
+        background: #020617;
+      }
+      #estado {
+        margin-top: 16px;
+        padding: 12px;
+        border-radius: 8px;
+        font-size: 18px;
+        font-weight: bold;
+        background: #334155;
+      }
+      .verde {
+        background: #15803d !important;
+        color: #ffffff;
+      }
+      .rojo {
+        background: #b91c1c !important;
+        color: #ffffff;
+      }
+      .amarillo {
+        background: #b45309 !important;
+        color: #ffffff;
+      }
+      #metricas {
+        margin-top: 14px;
+        font-size: 14px;
+        color: #cbd5e1;
+        text-align: left;
+      }
+      .contador {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid #334155;
+        font-size: 15px;
+        color: #fca5a5;
+        font-weight: bold;
+      }
+      /* RETO: barra de progreso del temporizador de 3 s */
+      #progreso {
+        margin-top: 10px;
+        height: 6px;
+        background: #334155;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      #progreso div {
+        height: 100%;
+        width: 0%;
+        background: #f87171;
+        transition: width 0.1s linear;
+      }
+      .opciones {
+        margin-top: 12px;
+        font-size: 13px;
+        color: #94a3b8;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Monitor de Ergonomía ML</h1>
+    <p class="sub">
+      Detección de postura en tiempo real con TensorFlow.js (PoseNet)
+    </p>
+
+    <div class="card">
+      <button id="btnIniciar" onclick="iniciar()">Iniciar Monitoreo</button>
+      <div><canvas id="canvas"></canvas></div>
+      <div id="estado">Esperando inicio...</div>
+      <div id="progreso"><div id="barraTiempo"></div></div>
+      <div id="metricas"></div>
+      <div class="contador">
+        Alertas de mala postura: <span id="contadorAlertas">0</span>
+      </div>
+      <div class="opciones">
+        <label><input type="checkbox" id="chkVoz" checked /> Alerta por voz</label>
+      </div>
+    </div>
+
+    <!-- Librerías de TensorFlow.js y Teachable Machine Pose -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+
+    <script>
+      const URL_MODELO = "./my_pose_model/";
+      let model, webcam, ctx, maxPredictions;
+      let alertas = 0;
+      let enMalaPostura = false;
+
+      // RETO 2: la alerta roja solo se dispara tras 3 s continuos de mala postura
+      const TIEMPO_MALA_POSTURA_MS = 3000;
+      let inicioMalaPostura = null;
+
+      async function iniciar() {
+        document.getElementById("btnIniciar").disabled = true;
+        document.getElementById("estado").textContent = "Cargando modelo...";
+
+        const modelURL = URL_MODELO + "model.json";
+        const metadataURL = URL_MODELO + "metadata.json";
+
+        // 1. Cargar modelo de posturas
+        model = await tmPose.load(modelURL, metadataURL);
+        maxPredictions = model.getTotalClasses();
+
+        // 2. Configurar cámara web (300x300, espejo activado)
+        const size = 300;
+        webcam = new tmPose.Webcam(size, size, true);
+        await webcam.setup();
+        await webcam.play();
+
+        // 3. Configurar canvas para dibujar video y esqueleto
+        const canvas = document.getElementById("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        ctx = canvas.getContext("2d");
+        window.requestAnimationFrame(loop);
+      }
+
+      async function loop() {
+        webcam.update();
+        await predecir();
+        window.requestAnimationFrame(loop);
+      }
+
+      async function predecir() {
+        // Estimar puntos clave del cuerpo y clasificar postura
+        const { pose, posenetOutput } = await model.estimatePose(webcam.canvas);
+        const predicciones = await model.predict(posenetOutput);
+
+        // Identificar la clase con mayor probabilidad
+        let mejor = predicciones[0];
+        let htmlMetricas = "";
+        for (let i = 0; i < maxPredictions; i++) {
+          const prob = (predicciones[i].probability * 100).toFixed(1);
+          htmlMetricas += `<div>${predicciones[i].className}: <strong>${prob}%</strong></div>`;
+          if (predicciones[i].probability > mejor.probability) {
+            mejor = predicciones[i];
+          }
+        }
+        document.getElementById("metricas").innerHTML = htmlMetricas;
+
+        // Actualizar semáforo y contador de alertas
+        const cajaEstado = document.getElementById("estado");
+        const nombre = mejor.className.toLowerCase();
+
+        if (nombre.includes("mala") && mejor.probability >= 0.8) {
+          if (inicioMalaPostura === null) inicioMalaPostura = performance.now();
+          const transcurrido = performance.now() - inicioMalaPostura;
+          actualizarBarra(transcurrido);
+
+          if (transcurrido >= TIEMPO_MALA_POSTURA_MS) {
+            cajaEstado.textContent = "¡ALERTA! Corrige tu postura";
+            cajaEstado.className = "rojo";
+            if (!enMalaPostura) {
+              alertas++;
+              document.getElementById("contadorAlertas").textContent = alertas;
+              enMalaPostura = true;
+              alertaSonora(); // RETO 1
+            }
+          } else {
+            const restante = ((TIEMPO_MALA_POSTURA_MS - transcurrido) / 1000).toFixed(1);
+            cajaEstado.textContent = `Mala postura detectada... (${restante} s)`;
+            cajaEstado.className = "amarillo";
+          }
+        } else if (nombre.includes("correcta") && mejor.probability >= 0.8) {
+          cajaEstado.textContent = "Postura Correcta";
+          cajaEstado.className = "verde";
+          reiniciarTemporizador();
+        } else {
+          cajaEstado.textContent = "Usuario Ausente / En Pausa";
+          cajaEstado.className = "amarillo";
+          reiniciarTemporizador();
+        }
+
+        // Dibujar cámara y esqueleto PoseNet
+        dibujarEsqueleto(pose);
+      }
+
+      function reiniciarTemporizador() {
+        inicioMalaPostura = null;
+        enMalaPostura = false;
+        actualizarBarra(0);
+      }
+
+      function actualizarBarra(ms) {
+        const pct = Math.min(100, (ms / TIEMPO_MALA_POSTURA_MS) * 100);
+        document.getElementById("barraTiempo").style.width = pct + "%";
+      }
+
+      // RETO 1: alerta sonora con SpeechSynthesis (voz del navegador)
+      function alertaSonora() {
+        if (!document.getElementById("chkVoz").checked) return;
+        if (!("speechSynthesis" in window)) return;
+        window.speechSynthesis.cancel();
+        const voz = new SpeechSynthesisUtterance("Corrige tu postura");
+        voz.lang = "es-ES";
+        voz.rate = 1;
+        window.speechSynthesis.speak(voz);
+      }
+
+      function dibujarEsqueleto(pose) {
+        if (webcam.canvas) {
+          ctx.drawImage(webcam.canvas, 0, 0);
+          if (pose) {
+            const minConfianza = 0.5;
+            tmPose.drawKeypoints(pose.keypoints, minConfianza, ctx);
+            tmPose.drawSkeleton(pose.keypoints, minConfianza, ctx);
+          }
+        }
+      }
+    </script>
+  </body>
+</html>
