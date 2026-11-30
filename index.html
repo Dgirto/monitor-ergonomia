@@ -39,6 +39,16 @@
       .kicker { font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: var(--suave); }
       h1 { font-size: clamp(30px, 4.6vw, 50px); font-weight: 800; letter-spacing: -.035em; line-height: 1; margin-top: 10px; }
       h1 span { color: var(--suave); font-weight: 400; }
+      .acciones { display: flex; align-items: center; gap: 12px; }
+      .repo {
+        display: inline-flex; align-items: center; gap: 9px;
+        padding: 10px 18px; border-radius: 99px;
+        font: 600 14px "Sora", "Segoe UI", sans-serif; text-decoration: none;
+        color: var(--tinta); background: var(--papel); border: 1px solid var(--linea);
+        transition: background .2s, color .2s, transform .12s;
+      }
+      .repo:hover { background: var(--tinta); color: var(--papel); transform: translateY(-1px); }
+      .repo svg { width: 18px; height: 18px; }
       .leds { display: flex; gap: 7px; padding: 10px 12px; background: var(--tinta); border-radius: 99px; }
       .leds i { width: 12px; height: 12px; border-radius: 50%; background: #3a3c40; }
       body:has(#estado.verde) .leds i:nth-child(1)    { background: var(--verde); }
@@ -126,7 +136,13 @@
         <div class="kicker mono">Lab 07 · Teachable Machine Pose</div>
         <h1>Monitor de Ergonomía <span>ML</span></h1>
       </div>
-      <div class="leds" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="acciones">
+        <a class="repo" href="https://github.com/Dgirto/monitor-ergonomia" target="_blank" rel="noopener">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+          Ver código
+        </a>
+        <div class="leds" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
     </header>
 
     <main class="panel">
