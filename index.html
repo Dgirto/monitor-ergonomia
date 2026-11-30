@@ -124,6 +124,7 @@
       <div class="opciones">
         <label><input type="checkbox" id="chkVoz" checked /> Alerta por voz</label>
       </div>
+      <div class="opciones" id="rendimiento"></div>
     </div>
 
     <!-- Librerías de TensorFlow.js y Teachable Machine Pose -->
@@ -140,16 +141,66 @@
       const TIEMPO_MALA_POSTURA_MS = 3000;
       let inicioMalaPostura = null;
 
+      // Optimización para PC sin tarjeta gráfica:
+      // PoseNet corre en un Web Worker (hilo aparte), así la página y el video no se congelan.
+      // El video se dibuja en cada frame con el último esqueleto recibido.
+      let worker = null;
+      let prediciendo = false;
+      let ultimaPose = null;
+      let motor = "";
+
+      // Código del worker: carga TensorFlow.js + Teachable Machine Pose y clasifica cada imagen
+      const CODIGO_WORKER = `
+        importScripts(
+          "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js",
+          "https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"
+        );
+        let model;
+        onmessage = async (e) => {
+          try {
+            if (e.data.tipo === "cargar") {
+              model = await tmPose.load(e.data.modelURL, e.data.metadataURL);
+              postMessage({ tipo: "listo", motor: tf.getBackend(), clases: model.getTotalClasses() });
+              return;
+            }
+            const t0 = performance.now();
+            const { pose, posenetOutput } = await model.estimatePose(e.data.imagen);
+            const pred = await model.predict(posenetOutput);
+            postMessage({
+              tipo: "prediccion",
+              ms: Math.round(performance.now() - t0),
+              predicciones: pred.map(p => ({ className: p.className, probability: p.probability })),
+              pose: pose ? { keypoints: pose.keypoints } : null
+            });
+          } catch (err) {
+            postMessage({ tipo: "error", mensaje: err.message });
+          }
+        };`;
+
+      // Envía un mensaje al worker y espera la respuesta del tipo indicado
+      function pedirAlWorker(mensaje, tipoRespuesta) {
+        return new Promise((resolver, rechazar) => {
+          worker.onmessage = (e) => {
+            if (e.data.tipo === "error") rechazar(new Error(e.data.mensaje));
+            else if (e.data.tipo === tipoRespuesta) resolver(e.data);
+          };
+          worker.postMessage(mensaje);
+        });
+      }
+
       async function iniciar() {
         document.getElementById("btnIniciar").disabled = true;
         document.getElementById("estado").textContent = "Cargando modelo...";
 
-        const modelURL = URL_MODELO + "model.json";
-        const metadataURL = URL_MODELO + "metadata.json";
+        // El worker necesita URLs absolutas
+        const modelURL = new URL(URL_MODELO + "model.json", location.href).href;
+        const metadataURL = new URL(URL_MODELO + "metadata.json", location.href).href;
 
-        // 1. Cargar modelo de posturas
-        model = await tmPose.load(modelURL, metadataURL);
-        maxPredictions = model.getTotalClasses();
+        // 1. Cargar modelo de posturas dentro del worker
+        worker = new Worker(URL.createObjectURL(new Blob([CODIGO_WORKER], { type: "text/javascript" })));
+        const listo = await pedirAlWorker({ tipo: "cargar", modelURL, metadataURL }, "listo");
+        maxPredictions = listo.clases;
+        motor = listo.motor;
 
         // 2. Configurar cámara web (300x300, espejo activado)
         const size = 300;
@@ -162,19 +213,31 @@
         canvas.width = size;
         canvas.height = size;
         ctx = canvas.getContext("2d");
+        document.getElementById("estado").textContent = "Analizando postura...";
         window.requestAnimationFrame(loop);
       }
 
-      async function loop() {
+      function loop() {
         webcam.update();
-        await predecir();
+        dibujarEsqueleto(ultimaPose);
+        // Envía un frame nuevo al worker solo cuando terminó el anterior
+        if (!prediciendo) {
+          prediciendo = true;
+          predecir()
+            .catch((err) => console.error(err))
+            .finally(() => { prediciendo = false; });
+        }
         window.requestAnimationFrame(loop);
       }
 
       async function predecir() {
-        // Estimar puntos clave del cuerpo y clasificar postura
-        const { pose, posenetOutput } = await model.estimatePose(webcam.canvas);
-        const predicciones = await model.predict(posenetOutput);
+        // Estimar puntos clave del cuerpo y clasificar postura (en el worker)
+        const imagen = webcam.canvas.getContext("2d").getImageData(0, 0, webcam.canvas.width, webcam.canvas.height);
+        const respuesta = await pedirAlWorker({ tipo: "predecir", imagen }, "prediccion");
+        const pose = respuesta.pose;
+        const predicciones = respuesta.predicciones;
+        document.getElementById("rendimiento").textContent =
+          `Motor: ${motor} · ${respuesta.ms} ms por predicción (en segundo plano)`;
 
         // Identificar la clase con mayor probabilidad
         let mejor = predicciones[0];
@@ -221,8 +284,8 @@
           reiniciarTemporizador();
         }
 
-        // Dibujar cámara y esqueleto PoseNet
-        dibujarEsqueleto(pose);
+        // Guardar el esqueleto para que loop() lo dibuje en cada frame
+        ultimaPose = pose;
       }
 
       function reiniciarTemporizador() {
